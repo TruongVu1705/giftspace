@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hoàn tất xác thực - GiftSpace</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (localStorage.getItem('darkMode') === 'true' || (!('darkMode' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    }
+  </script>
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+  </style>
+</head>
+<body class="bg-[#fcf8f8] dark:bg-[#1a1114] text-[#22191c] dark:text-[#f3e6e9] min-h-screen flex items-center justify-center p-4 antialiased">
+  <div class="w-full max-w-md bg-white dark:bg-[#24181c] border border-[#e7d6dc] dark:border-[#3e2a31] rounded-3xl p-8 shadow-xl text-center space-y-4">
+    <div id="status-icon-wrap" class="w-14 h-14 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+      <span id="status-icon" class="material-symbols-outlined text-[30px] animate-spin">progress_activity</span>
+    </div>
+    <h1 id="status-title" class="text-lg font-bold tracking-tight">Đang đồng bộ tài khoản...</h1>
+    <p id="status-desc" class="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+      Vui lòng đợi trong giây lát để GiftSpace hoàn tất liên kết phiên đăng nhập của bạn.
+    </p>
+    <div id="status-actions" class="hidden pt-2">
+      <button id="close-fallback-btn" type="button" onclick="fallbackContinue()"
+        class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors cursor-pointer">
+        Quay lại GiftSpace
+      </button>
+    </div>
+  </div>
+
+  <script>
+    let fallbackTarget = 'index.html';
+
+    function fallbackContinue() {
+      if (window.opener && !window.opener.closed) {
+        window.close();
+      } else {
+        window.location.href = fallbackTarget;
+      }
+    }
+
+    function showError(msg) {
+      const iconWrap = document.getElementById('status-icon-wrap');
+      const icon = document.getElementById('status-icon');
+      const title = document.getElementById('status-title');
+      const desc = document.getElementById('status-desc');
+      const actions = document.getElementById('status-actions');
+
+      iconWrap.className = 'w-14 h-14 mx-auto rounded-2xl bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 flex items-center justify-center';
+      icon.className = 'material-symbols-outlined text-[30px]';
+      icon.textContent = 'error';
+      title.textContent = 'Không thể hoàn tất đăng nhập';
+      desc.textContent = msg || 'Đã xảy ra lỗi trong quá trình xác thực. Vui lòng thử lại.';
+      actions.classList.remove('hidden');
+
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage({ type: 'OAUTH_AUTH_ERROR', message: msg }, window.location.origin);
+        } catch (e) {}
+      }
+    }
+
+    (async function handleCallback() {
+      const params = new URLSearchParams(window.location.search);
+      const err = params.get('error');
+      const exchangeKey = params.get('exchange');
+
+      if (err) {
+        showError(err);
+        return;
+      }
+
+      if (!exchangeKey) {
+        showError('Thiếu mã xác thực phiên OAuth (exchange key).');
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/auth/exchange?key=${encodeURIComponent(exchangeKey)}`);
+        const data = await res.json();
+
+        if (!res.ok || !data.success) {
+          showError(data.message || 'Phiên xác thực đã hết hạn hoặc không hợp lệ.');
+          return;
+        }
+
+        const { mode, provider, user, token, returnTo } = data;
+        const msgType = mode === 'link' ? 'OAUTH_LINK_SUCCESS' : 'OAUTH_AUTH_SUCCESS';
+        fallbackTarget = returnTo || (mode === 'link' ? 'userprofile.html' : 'index.html');
+
+        // Persist directly on same origin so even if COOP severed window.opener, session is valid
+        if (user && token) {
+          localStorage.setItem('isLoggedIn', 'true');
+          localStorage.setItem('user', JSON.stringify(user));
+          localStorage.setItem('token', token);
+        }
+
+        const iconWrap = document.getElementById('status-icon-wrap');
+        const icon = document.getElementById('status-icon');
+        const title = document.getElementById('status-title');
+        const desc = document.getElementById('status-desc');
+
+        iconWrap.className = 'w-14 h-14 mx-auto rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center';
+        icon.className = 'material-symbols-outlined text-[30px]';
+        icon.textContent = 'check_circle';
+        title.textContent = mode === 'link'
+          ? `Đã liên kết tài khoản ${provider}!`
+          : `Đăng nhập ${provider} thành công!`;
+        desc.textContent = `Xin chào ${user.full_name || user.email}. Đang chuyển về GiftSpace...`;
+
+        const payload = { type: msgType, mode, provider, user, token };
+
+        // Notify parent window via both postMessage and BroadcastChannel (COOP resilient)
+        let notifiedOpener = false;
+        if (window.opener && !window.opener.closed) {
+          try {
+            window.opener.postMessage(payload, window.location.origin);
+            notifiedOpener = true;
+          } catch (e) {}
+        }
+
+        try {
+          if ('BroadcastChannel' in window) {
+            const ch = new BroadcastChannel('giftspace_oauth');
+            ch.postMessage(payload);
+            setTimeout(() => ch.close(), 500);
+          }
+        } catch (e) {}
+
+        // Trigger storage event fallback across tabs
+        try {
+          localStorage.setItem('giftspace_oauth_event', JSON.stringify({ ...payload, ts: Date.now() }));
+        } catch (e) {}
+
+        setTimeout(() => {
+          if (notifiedOpener || window.opener) {
+            window.close();
+          }
+          // If still open (e.g. popup blocker redirected main tab instead of popup), navigate cleanly
+          setTimeout(() => {
+            if (mode !== 'link') {
+              const pending = localStorage.getItem('pending_checkout');
+              if (pending) {
+                try {
+                  const item = JSON.parse(pending);
+                  localStorage.removeItem('pending_checkout');
+                  const priceVal = item.base_price || 1190000;
+                  window.location.href = `payment.html?id=${encodeURIComponent(item.id || 'a1')}&title=${encodeURIComponent(item.title || '')}&price=${priceVal}`;
+                  return;
+                } catch (e) {}
+              }
+            }
+            window.location.href = fallbackTarget;
+          }, 300);
+        }, 450);
+      } catch (e) {
+        showError('Lỗi kết nối máy chủ: ' + e.message);
+      }
+    })();
+  </script>
+</body>
+</html>

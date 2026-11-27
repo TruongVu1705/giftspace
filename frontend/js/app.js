@@ -615,14 +615,36 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.hideAllModals = hideAllModals;
 
-    // Commercial Social OAuth Flow (Google & Facebook)
-    function openSocialAuthPopup(rawProvider) {
-        const isGoogle = String(rawProvider || '').toLowerCase().includes('google');
-        const providerLabel = isGoogle ? 'Google' : 'Facebook';
-        const targetUrl = isGoogle ? 'oauth-google.html' : 'oauth-facebook.html';
+    // Commercial Social OAuth Flow (Real Google & Facebook OAuth 2.0)
+    let lastOAuthEventAt = 0;
 
-        const width = isGoogle ? 480 : 520;
-        const height = isGoogle ? 640 : 680;
+    function openSocialAuthPopup(rawProvider, options = {}) {
+        const isGoogle = String(rawProvider || '').toLowerCase().includes('google');
+        const providerSlug = isGoogle ? 'google' : 'facebook';
+        const providerLabel = isGoogle ? 'Google' : 'Facebook';
+        const currentPage = (window.location.pathname.split('/').pop() || 'index.html') + (window.location.search || '');
+
+        const params = new URLSearchParams({
+            origin: window.location.origin,
+            return_to: options.returnTo || currentPage
+        });
+
+        if (options.mode === 'link') {
+            let u = null;
+            try { u = JSON.parse(localStorage.getItem('user') || 'null'); } catch (e) {}
+            const tok = localStorage.getItem('token') || '';
+            if (!u || !u.id || !tok) {
+                showToast('Vui lòng đăng nhập tài khoản trước khi liên kết!', 'warning');
+                return;
+            }
+            params.set('mode', 'link');
+            params.set('user_id', u.id);
+            params.set('token', tok);
+        }
+
+        const targetUrl = `/api/auth/${providerSlug}?${params.toString()}`;
+        const width = isGoogle ? 500 : 520;
+        const height = isGoogle ? 660 : 680;
         const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - width) / 2));
         const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - height) / 2));
 
@@ -644,6 +666,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleSocialAuthSuccess(provider, user, token) {
         if (!user || !token) return;
+        const now = Date.now();
+        if (now - lastOAuthEventAt < 1500) return;
+        lastOAuthEventAt = now;
+
         localStorage.setItem('isLoggedIn', 'true');
         localStorage.setItem('user', JSON.stringify(user));
         localStorage.setItem('token', token);
@@ -683,11 +709,49 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.handleSocialAuthSuccess = handleSocialAuthSuccess;
 
-    // Listen for OAuth messages from child popup window
+    function dispatchOAuthPayload(payload) {
+        if (!payload || !payload.type) return;
+        if (payload.type === 'OAUTH_AUTH_SUCCESS') {
+            handleSocialAuthSuccess(payload.provider, payload.user, payload.token);
+        } else if (payload.type === 'OAUTH_LINK_SUCCESS') {
+            const now = Date.now();
+            if (now - lastOAuthEventAt < 1500) return;
+            lastOAuthEventAt = now;
+            if (payload.user) localStorage.setItem('user', JSON.stringify(payload.user));
+            if (payload.token) localStorage.setItem('token', payload.token);
+            if (typeof setupUserMenu === 'function') setupUserMenu();
+            showToast(`Đã liên kết tài khoản ${payload.provider} thành công!`, 'success', 3000);
+            window.dispatchEvent(new CustomEvent('giftspace:social-linked', { detail: payload }));
+        } else if (payload.type === 'OAUTH_AUTH_ERROR') {
+            showToast(payload.message || 'Đăng nhập mạng xã hội không thành công!', 'error', 5000);
+        }
+    }
+
+    // Listen for OAuth messages from child popup window (postMessage + BroadcastChannel + storage fallback)
     window.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'OAUTH_AUTH_SUCCESS') {
-            const { provider, user, token } = event.data;
-            handleSocialAuthSuccess(provider, user, token);
+        if (event.origin !== window.location.origin) return;
+        if (event.data && String(event.data.type || '').startsWith('OAUTH_')) {
+            dispatchOAuthPayload(event.data);
+        }
+    });
+
+    try {
+        if ('BroadcastChannel' in window) {
+            const oauthChannel = new BroadcastChannel('giftspace_oauth');
+            oauthChannel.addEventListener('message', (event) => {
+                if (event.data && String(event.data.type || '').startsWith('OAUTH_')) {
+                    dispatchOAuthPayload(event.data);
+                }
+            });
+        }
+    } catch (e) {}
+
+    window.addEventListener('storage', (event) => {
+        if (event.key === 'giftspace_oauth_event' && event.newValue) {
+            try {
+                const payload = JSON.parse(event.newValue);
+                dispatchOAuthPayload(payload);
+            } catch (e) {}
         }
     });
 

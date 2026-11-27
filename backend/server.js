@@ -5,6 +5,7 @@ const cors = require('cors');
 const db = require('./db');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
+const { registerOAuthRoutes, formatUserPublic } = require('./oauth');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -96,7 +97,7 @@ app.post('/api/users/register', (req, res) => {
                 if (insertErr) return res.status(500).json({ error: insertErr.message });
                 res.json({
                     success: true,
-                    user: { id: userId, email, full_name, avatar_url: '', is_pro_member: 0 },
+                    user: { id: userId, email, full_name, avatar_url: '', google_id: null, facebook_id: null, auth_provider: 'local', has_password: true, is_pro_member: 0, is_admin: 0 },
                     token: "mock_jwt_token_" + userId
                 });
             }
@@ -110,17 +111,22 @@ app.post('/api/users/login', (req, res) => {
     if (!email || !password) {
         return res.status(400).json({ success: false, message: "Vui lòng nhập đầy đủ email và mật khẩu." });
     }
-    db.get("SELECT id, email, password_hash, full_name, avatar_url, is_pro_member, is_admin FROM users WHERE LOWER(email) = LOWER(?)", [email.trim()], (err, row) => {
+    db.get("SELECT id, email, password_hash, full_name, avatar_url, google_id, facebook_id, auth_provider, is_pro_member, is_admin FROM users WHERE LOWER(email) = LOWER(?)", [email.trim()], (err, row) => {
         if (err) return res.status(500).json({ error: err.message });
         if (row) {
+            if (!row.password_hash && (row.google_id || row.facebook_id)) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Tài khoản này được tạo thông qua Google/Facebook. Vui lòng bấm Đăng nhập với Google/Facebook hoặc dùng Quên mật khẩu để tạo mật khẩu!"
+                });
+            }
             let valid = false;
             // Check if password_hash is our plain "hashed_pass" dummy from db.js or actual bcrypt
             if (row.password_hash === 'hashed_pass' && (password === '123456' || password === 'SecretPass123!')) valid = true; // Fallback for dummy user
             else if (row.password_hash && bcrypt.compareSync(password, row.password_hash)) valid = true;
             
             if (valid) {
-                const { password_hash, ...userNoPass } = row;
-                res.json({ success: true, user: userNoPass, token: "mock_jwt_token_" + row.id });
+                res.json({ success: true, user: formatUserPublic(row), token: "mock_jwt_token_" + row.id });
             } else {
                 res.status(401).json({ success: false, message: "Mật khẩu không chính xác!" });
             }
@@ -130,48 +136,8 @@ app.post('/api/users/login', (req, res) => {
     });
 });
 
-// 4a. POST /api/users/social-login - Login or Register with Google or Facebook
-app.post('/api/users/social-login', (req, res) => {
-    const { provider, email, full_name, avatar_url } = req.body;
-    const prov = provider || 'Google';
-    const isGoogle = prov.toLowerCase() === 'google';
-    const cleanEmail = (email && email.trim()) ? email.trim().toLowerCase() : (isGoogle ? 'truongvu.design@gmail.com' : 'truongvu.facebook@gmail.com');
-    const name = full_name || (isGoogle ? 'Nguyễn Trường Vũ' : 'Trường Vũ');
-    const avatar = avatar_url || (isGoogle
-        ? 'https://lh3.googleusercontent.com/aida-public/AB6AXuCgf-lKA_EJfDrlTOl-7jnOx2TU53x8UHUJKR0OJj-CjlswaLYIqeqUFibvZi-mYiVBvciXhmXL5gHnojYtDDXIIih4daYr2pijZpU-JHGO0KUyNgVUM1TfTgK4RE-MG2jkgegTnvsvDHA4VnTjV8ppovoIuJjYsL0_CBJ1nQFjywrexvK4EyHj3-lG6MSWsFvdBZnua48P71i6vS6Hv6ua2jU2FVv2Z9WISe3_xdVnzAFxAnEpshV8'
-        : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80');
-
-    db.get("SELECT id, email, full_name, avatar_url, is_pro_member, is_admin FROM users WHERE LOWER(email) = LOWER(?)", [cleanEmail], (err, row) => {
-        if (err) return res.status(500).json({ error: err.message });
-        if (row) {
-            // Existing user
-            res.json({
-                success: true,
-                user: row,
-                token: "mock_jwt_token_" + row.id,
-                message: `Đăng nhập thành công với ${prov}!`
-            });
-        } else {
-            // New user, register automatically
-            const userId = uuidv4();
-            const dummyHash = bcrypt.hashSync(uuidv4(), 8);
-            db.run(
-                "INSERT INTO users (id, email, password_hash, full_name, avatar_url) VALUES (?, ?, ?, ?, ?)",
-                [userId, cleanEmail, dummyHash, name, avatar],
-                function(insertErr) {
-                    if (insertErr) return res.status(500).json({ error: insertErr.message });
-                    const newUser = { id: userId, email: cleanEmail, full_name: name, avatar_url: avatar, is_pro_member: 0, is_admin: 0 };
-                    res.json({
-                        success: true,
-                        user: newUser,
-                        token: "mock_jwt_token_" + userId,
-                        message: `Đăng ký & đăng nhập thành công với ${prov}!`
-                    });
-                }
-            );
-        }
-    });
-});
+// 4a. Real Google & Facebook OAuth 2.0 Routes (/api/auth/google, /api/auth/facebook, /api/auth/status, /api/auth/exchange, unlink)
+registerOAuthRoutes(app, db);
 
 // 4b. POST /api/users/forgot-password - Reset password & send to email
 app.post('/api/users/forgot-password', (req, res) => {
@@ -252,10 +218,10 @@ app.get('/api/users/:id/orders', (req, res) => {
 // 4b. GET /api/users/:id - Get user personal info
 app.get('/api/users/:id', (req, res) => {
     const userIdOrEmail = req.params.id;
-    db.get("SELECT id, email, full_name, avatar_url, is_pro_member, is_admin FROM users WHERE id = ? OR email = ?", [userIdOrEmail, userIdOrEmail], (err, row) => {
+    db.get("SELECT id, email, password_hash, full_name, avatar_url, google_id, facebook_id, auth_provider, is_pro_member, is_admin FROM users WHERE id = ? OR email = ?", [userIdOrEmail, userIdOrEmail], (err, row) => {
         if (err) return res.status(500).json({ error: err.message });
         if (!row) return res.status(404).json({ success: false, message: "Không tìm thấy người dùng!" });
-        res.json({ success: true, user: row });
+        res.json({ success: true, user: formatUserPublic(row) });
     });
 });
 
@@ -275,9 +241,9 @@ app.put('/api/users/:id', (req, res) => {
 
     db.run(query, params, function(err) {
         if (err) return res.status(500).json({ error: err.message });
-        db.get("SELECT id, email, full_name, avatar_url, is_pro_member, is_admin FROM users WHERE id = ? OR email = ?", [userIdOrEmail, userIdOrEmail], (getErr, updatedUser) => {
+        db.get("SELECT id, email, password_hash, full_name, avatar_url, google_id, facebook_id, auth_provider, is_pro_member, is_admin FROM users WHERE id = ? OR email = ?", [userIdOrEmail, userIdOrEmail], (getErr, updatedUser) => {
             if (getErr || !updatedUser) return res.json({ success: true });
-            res.json({ success: true, user: updatedUser });
+            res.json({ success: true, user: formatUserPublic(updatedUser) });
         });
     });
 });

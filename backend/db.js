@@ -14,6 +14,9 @@ db.serialize(() => {
         password_hash TEXT,
         full_name TEXT,
         avatar_url TEXT,
+        google_id TEXT,
+        facebook_id TEXT,
+        auth_provider TEXT DEFAULT 'local',
         is_pro_member BOOLEAN DEFAULT 0,
         is_admin BOOLEAN DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -72,6 +75,9 @@ db.serialize(() => {
     // Safe column migrations for existing SQLite databases
     const migrations = [
         "ALTER TABLE users ADD COLUMN is_admin BOOLEAN DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN google_id TEXT",
+        "ALTER TABLE users ADD COLUMN facebook_id TEXT",
+        "ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'local'",
         "ALTER TABLE orders ADD COLUMN customer_email TEXT",
         "ALTER TABLE orders ADD COLUMN customer_phone TEXT",
         "ALTER TABLE orders ADD COLUMN product_name TEXT"
@@ -79,6 +85,8 @@ db.serialize(() => {
     migrations.forEach(colSql => {
         db.run(colSql, () => {}); // Silently ignore if column already exists
     });
+    db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL", () => {});
+    db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_facebook_id ON users(facebook_id) WHERE facebook_id IS NOT NULL", () => {});
 
     // Normalize old status values if any
     db.run("UPDATE orders SET status = 'Nhận đơn' WHERE status = 'PENDING' OR status IS NULL", () => {});

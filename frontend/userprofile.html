@@ -371,6 +371,64 @@
                 </div>
               </div>
 
+              <!-- Linked Social Accounts (Google & Facebook OAuth) -->
+              <div class="p-space-md md:p-space-lg rounded-xl bg-surface-container-low border border-outline-variant space-y-space-md">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[20px] text-primary">link</span>
+                    <h3 class="font-title-lg text-title-lg text-on-surface font-semibold" data-i18n="Liên kết tài khoản mạng xã hội">Liên kết tài khoản mạng xã hội</h3>
+                  </div>
+                  <span class="text-[11px] font-medium text-secondary">Đăng nhập một chạm bằng tài khoản thật của bạn</span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+                  <!-- Google Link Card -->
+                  <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-10 h-10 rounded-xl bg-white dark:bg-white/10 border border-outline-variant/70 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24">
+                          <path d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.3 9 5 12 5z" fill="#EA4335"></path>
+                          <path d="M23.5 12.3c0-.8-.1-1.7-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5.1 3.7-8.8z" fill="#4285F4"></path>
+                          <path d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.8s.2-2.1.4-2.8L1.9 6.3C.7 8.7 0 10.3 0 12s.7 3.3 1.9 5.7l3.7-2.9z" fill="#FBBC05"></path>
+                          <path d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.3-6.4-5.2L1.9 16c1.8 3.7 5.6 7 10.1 7z" fill="#34A853"></path>
+                        </svg>
+                      </div>
+                      <div class="min-w-0">
+                        <p class="font-label-md text-label-md font-bold text-on-surface">Google</p>
+                        <span id="link-status-google" class="inline-flex items-center gap-1 text-[11px] font-semibold text-secondary">
+                          <span class="w-1.5 h-1.5 rounded-full bg-outline"></span> Chưa liên kết
+                        </span>
+                      </div>
+                    </div>
+                    <button id="link-btn-google" type="button" onclick="handleSocialLinkAction('google')"
+                      class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface transition-all shrink-0 cursor-pointer">
+                      Liên kết
+                    </button>
+                  </div>
+
+                  <!-- Facebook Link Card -->
+                  <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-10 h-10 rounded-xl bg-[#1877F2]/10 border border-[#1877F2]/25 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5 fill-[#1877F2]" viewBox="0 0 24 24">
+                          <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"></path>
+                        </svg>
+                      </div>
+                      <div class="min-w-0">
+                        <p class="font-label-md text-label-md font-bold text-on-surface">Facebook</p>
+                        <span id="link-status-facebook" class="inline-flex items-center gap-1 text-[11px] font-semibold text-secondary">
+                          <span class="w-1.5 h-1.5 rounded-full bg-outline"></span> Chưa liên kết
+                        </span>
+                      </div>
+                    </div>
+                    <button id="link-btn-facebook" type="button" onclick="handleSocialLinkAction('facebook')"
+                      class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface transition-all shrink-0 cursor-pointer">
+                      Liên kết
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <!-- Form Buttons Strip -->
               <div class="flex items-center justify-end gap-space-sm pt-space-xs">
                 <button type="button" onclick="resetProfileForm()"
@@ -1022,6 +1080,72 @@
       if (window.setupUserMenu) {
         window.setupUserMenu();
       }
+      renderLinkedAccounts();
+    }
+
+    function renderLinkedAccounts() {
+      if (!currentUser) return;
+      const t = window.t || ((x) => x);
+      const providers = [
+        { key: 'google', linked: Boolean(currentUser.google_id) },
+        { key: 'facebook', linked: Boolean(currentUser.facebook_id) }
+      ];
+
+      providers.forEach(({ key, linked }) => {
+        const statusEl = document.getElementById(`link-status-${key}`);
+        const btnEl = document.getElementById(`link-btn-${key}`);
+        if (!statusEl || !btnEl) return;
+
+        if (linked) {
+          statusEl.className = 'inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
+          statusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${t('Đã liên kết')}`;
+          btnEl.textContent = t('Hủy liên kết');
+          btnEl.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 transition-all shrink-0 cursor-pointer';
+        } else {
+          statusEl.className = 'inline-flex items-center gap-1 text-[11px] font-semibold text-secondary';
+          statusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-outline"></span> ${t('Chưa liên kết')}`;
+          btnEl.textContent = t('Liên kết');
+          btnEl.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold border border-primary/40 bg-primary/10 hover:bg-primary hover:text-on-primary text-primary transition-all shrink-0 cursor-pointer';
+        }
+      });
+    }
+
+    async function handleSocialLinkAction(provider) {
+      const t = window.t || ((x) => x);
+      if (!currentUser || !localStorage.getItem('token')) {
+        showToast(t('Vui lòng đăng nhập tài khoản để thực hiện liên kết!'), 'warning');
+        return;
+      }
+
+      const isLinked = provider === 'google' ? Boolean(currentUser.google_id) : Boolean(currentUser.facebook_id);
+      if (!isLinked) {
+        if (window.openSocialAuthPopup) {
+          window.openSocialAuthPopup(provider, { mode: 'link', returnTo: 'userprofile.html' });
+        }
+        return;
+      }
+
+      const label = provider === 'google' ? 'Google' : 'Facebook';
+      if (!confirm(t(`Bạn có chắc chắn muốn hủy liên kết tài khoản ${label} không?`))) return;
+
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(currentUser.id)}/unlink-social`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider, token: localStorage.getItem('token') })
+        });
+        const data = await res.json();
+        if (data.success && data.user) {
+          currentUser = data.user;
+          localStorage.setItem('user', JSON.stringify(data.user));
+          renderUserHeader();
+          showToast(data.message || t(`Đã hủy liên kết ${label}!`), 'success');
+        } else {
+          showToast(data.message || t('Không thể hủy liên kết tài khoản!'), 'error');
+        }
+      } catch (e) {
+        showToast(t('Lỗi kết nối máy chủ!'), 'error');
+      }
     }
 
     // Load Paid Orders
@@ -1607,6 +1731,27 @@
       renderUserHeader();
       loadUserOrders();
       loadViewedDemos();
+
+      // Refresh user state from backend so google_id / facebook_id link badges are always current
+      if (currentUser && currentUser.id && localStorage.getItem('isLoggedIn') === 'true') {
+        fetch(`/api/users/${encodeURIComponent(currentUser.id)}`)
+          .then(r => r.json())
+          .then(d => {
+            if (d.success && d.user) {
+              currentUser = d.user;
+              localStorage.setItem('user', JSON.stringify(d.user));
+              renderUserHeader();
+            }
+          })
+          .catch(() => {});
+      }
+
+      window.addEventListener('giftspace:social-linked', (e) => {
+        if (e.detail && e.detail.user) {
+          currentUser = e.detail.user;
+          renderUserHeader();
+        }
+      });
 
       // Check URL query param for active tab e.g. ?tab=orders or ?tab=demos
       const params = new URLSearchParams(window.location.search);
